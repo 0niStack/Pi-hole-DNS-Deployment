@@ -1,0 +1,43 @@
+---
+# Point every client VM at Pi-hole. Do not put the Pi-hole VM itself in [clients].
+- name: Use Pi-hole as DNS resolver
+  hosts: clients
+  become: true
+  vars:
+    pihole_ip: "10.0.0.10"
+    fallback_dns: "1.1.1.1"
+  tasks:
+    - name: Ensure resolved drop-in directory exists
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Configure systemd-resolved to use Pi-hole
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/pihole.conf
+        mode: "0644"
+        content: |
+          [Resolve]
+          DNS={{ pihole_ip }} {{ fallback_dns }}
+          Domains=~.
+      notify: Restart systemd-resolved
+
+    - name: Flush handlers now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Test blocking through Pi-hole
+      ansible.builtin.command: dig +short @{{ pihole_ip }} doubleclick.net
+      register: dig_out
+      changed_when: false
+      failed_when: false
+
+    - name: Show result (0.0.0.0 means blocked)
+      ansible.builtin.debug:
+        var: dig_out.stdout
+
+  handlers:
+    - name: Restart systemd-resolved
+      ansible.builtin.systemd:
+        name: systemd-resolved
+        state: restarted
